@@ -2,12 +2,14 @@ import prisma from "../prisma";
 import jwt from "jsonwebtoken";
 import bcryptjs from "bcryptjs";
 import { EmailService } from "./email.service";
+import { SessionService } from "./session.service";
 import { CreateUserInput } from "../types/user.type";
 
 export class AuthService {
   private emailService = new EmailService();
+  private sessionService = new SessionService();
 
-  async registerUser(data: CreateUserInput) {
+  async registerUser(data: CreateUserInput, userAgent?: string) {
     const normalizedEmail = data.email.trim().toLowerCase();
 
     const existingUser = await prisma.user.findUnique({
@@ -41,27 +43,12 @@ export class AuthService {
       },
     });
 
-    const secret = process.env.JWT_SECRET;
-    if (!secret) {
-      throw new Error("JWT_SECRET is not defined in .env file.");
-    }
+    const tokens = await this.sessionService.createSession(user, userAgent);
 
-    const token = jwt.sign(
-      {
-        id: user.id,
-        email: user.email,
-      },
-      secret,
-      { expiresIn: "24h" },
-    );
-
-    return {
-      token,
-      user,
-    };
+    return { user, ...tokens };
   }
 
-  async loginUser(email: string, passwordString: string) {
+  async loginUser(email: string, passwordString: string, userAgent?: string) {
     const normalizedEmail = email.trim().toLowerCase();
 
     const user = await prisma.user.findUnique({
@@ -78,20 +65,9 @@ export class AuthService {
       throw new Error("INVALID_CREDENTIALS");
     }
 
-    const secret = process.env.JWT_SECRET;
-    if (!secret) {
-      throw new Error("JWT_SECRET is not defined in .env file.");
-    }
-
-    const payload = {
-      id: user.id,
-      email: user.email,
-    };
-
-    const token = jwt.sign(payload, secret, { expiresIn: "24h" });
+    const tokens = await this.sessionService.createSession(user, userAgent);
 
     return {
-      token,
       user: {
         id: user.id,
         firstName: user.firstName,
@@ -99,6 +75,7 @@ export class AuthService {
         email: user.email,
         createdAt: user.createdAt,
       },
+      ...tokens,
     };
   }
 
@@ -173,10 +150,15 @@ export class AuthService {
 
     const passwordHash = await bcryptjs.hash(newPassword, 10);
 
-    const updatedResult = await prisma.user.updateMany({
-      where: { id: decoded.id },
-      data: { password: passwordHash },
-    });
+    const [updatedResult] = await prisma.$transaction([
+      prisma.user.updateMany({
+        where: { id: decoded.id },
+        data: { password: passwordHash },
+      }),
+      prisma.session.deleteMany({
+        where: { userId: decoded.id },
+      }),
+    ]);
 
     if (updatedResult.count === 0) {
       throw new Error("USER_NOT_FOUND");

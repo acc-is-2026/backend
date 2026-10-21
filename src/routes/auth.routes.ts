@@ -1,5 +1,8 @@
 import { Router } from "express";
-import { authLimiter } from "../middlewares/authLimiter.middleware";
+import {
+  authLimiter,
+  refreshLimiter,
+} from "../middlewares/authLimiter.middleware";
 import { AuthController } from "../controllers/auth.controller";
 import { validateBody } from "../middlewares/validate.middleware";
 import {
@@ -25,6 +28,10 @@ router.post(
   validateBody(loginSchema),
   authController.login,
 );
+
+router.post("/refresh", refreshLimiter, authController.refresh);
+
+router.post("/logout", refreshLimiter, authController.logout);
 
 router.post(
   "/forgot-password",
