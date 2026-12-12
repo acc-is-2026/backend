@@ -29,15 +29,33 @@ model User {
   email        String         @unique
   firstName    String         @map("first_name")
   lastName     String         @map("last_name")
-  password     String         
-  
+  password     String
+
   createdAt    DateTime       @default(now()) @map("created_at")
   updatedAt    DateTime       @updatedAt      @map("updated_at")
 
   trackedMedia TrackedMedia[]
   watchlists   Watchlist[]
+  sessions     Session[]
 
   @@map("users")
+}
+
+model Session {
+  id         String   @id @default(uuid())
+  tokenHash  String   @map("token_hash")
+  userAgent  String?  @map("user_agent")
+
+  createdAt  DateTime @default(now()) @map("created_at")
+  rotatedAt  DateTime @default(now()) @map("rotated_at")
+  expiresAt  DateTime @map("expires_at")
+
+  userId     String   @map("user_id")
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("sessions")
 }
 
 model Watchlist {

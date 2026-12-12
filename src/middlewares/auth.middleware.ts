@@ -7,8 +7,7 @@ export const authMiddleware = async (
   res: Response,
   next: NextFunction,
 ) => {
-  const authHeader = req.headers.authorization;
-  const [scheme, token] = authHeader?.split(" ") ?? [];
+  const [scheme, token] = req.headers.authorization?.split(" ") ?? [];
 
   if (scheme !== "Bearer" || !token) {
     return res.status(401).json({
@@ -25,43 +24,46 @@ export const authMiddleware = async (
     });
   }
 
-  let decoded: jwt.JwtPayload;
+  let payload: string | jwt.JwtPayload;
 
   try {
-    const payload = jwt.verify(token, secret);
-
-    if (typeof payload === "string" || !payload.id) {
-      return res.status(401).json({
-        error: "Invalid token.",
-      });
-    }
-
-    decoded = payload;
+    payload = jwt.verify(token, secret);
   } catch {
     return res.status(401).json({
       error: "Token is invalid or expired.",
     });
   }
 
+  if (
+    typeof payload === "string" ||
+    typeof payload.id !== "string" ||
+    typeof payload.sid !== "string"
+  ) {
+    return res.status(401).json({
+      error: "Invalid token.",
+    });
+  }
+
   try {
-    const user = await prisma.user.findUnique({
-      where: { id: decoded.id as string },
+    const session = await prisma.session.findUnique({
+      where: { id: payload.sid },
       select: {
-        id: true,
-        email: true,
+        expiresAt: true,
+        user: { select: { id: true, email: true } },
       },
     });
 
-    if (!user) {
+    if (
+      !session ||
+      session.user.id !== payload.id ||
+      session.expiresAt <= new Date()
+    ) {
       return res.status(401).json({
-        error: "User is inactive or no longer exists.",
+        error: "Session expired or revoked.",
       });
     }
 
-    req.user = {
-      id: user.id,
-      email: user.email,
-    };
+    req.user = session.user;
 
     next();
   } catch (error) {

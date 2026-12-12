@@ -1,8 +1,24 @@
 import { Request, Response } from "express";
 import { AuthService } from "../services/auth.service";
+import { SessionService } from "../services/session.service";
+import {
+  REFRESH_COOKIE,
+  clearRefreshCookie,
+  setRefreshCookie,
+} from "../utils/refreshCookie";
 
 export class AuthController {
   private authService = new AuthService();
+  private sessionService = new SessionService();
+
+  private startDeviceSession = async (
+    req: Request,
+    res: Response,
+    refreshToken: string,
+  ) => {
+    await this.sessionService.revokeSession(req.cookies?.[REFRESH_COOKIE]);
+    setRefreshCookie(res, refreshToken);
+  };
 
   register = async (req: Request, res: Response) => {
     const { firstName, lastName, email, password } = req.body;
@@ -14,14 +30,14 @@ export class AuthController {
     }
 
     try {
-      const result = await this.authService.registerUser({
-        firstName,
-        lastName,
-        email,
-        password,
-      });
+      const { user, accessToken, refreshToken } =
+        await this.authService.registerUser(
+          { firstName, lastName, email, password },
+          req.get("user-agent"),
+        );
 
-      return res.status(201).json(result);
+      await this.startDeviceSession(req, res, refreshToken);
+      return res.status(201).json({ user, accessToken });
     } catch (error) {
       if (error instanceof Error && error.message === "USER_ALREADY_EXISTS") {
         return res
@@ -44,8 +60,15 @@ export class AuthController {
     }
 
     try {
-      const result = await this.authService.loginUser(email, password);
-      return res.status(200).json(result);
+      const { user, accessToken, refreshToken } =
+        await this.authService.loginUser(
+          email,
+          password,
+          req.get("user-agent"),
+        );
+
+      await this.startDeviceSession(req, res, refreshToken);
+      return res.status(200).json({ user, accessToken });
     } catch (error) {
       if (error instanceof Error && error.message === "INVALID_CREDENTIALS") {
         return res.status(401).json({ error: "Incorrect email or password." });
@@ -54,6 +77,45 @@ export class AuthController {
       console.error("Login error:", error);
       return res.status(500).json({ error: "Internal server error." });
     }
+  };
+
+  refresh = async (req: Request, res: Response) => {
+    res.set("Cache-Control", "no-store");
+
+    const token = req.cookies?.[REFRESH_COOKIE];
+
+    if (!token) {
+      return res.status(401).json({ error: "No active session." });
+    }
+
+    try {
+      const { user, accessToken, refreshToken } =
+        await this.sessionService.refreshSession(token);
+
+      setRefreshCookie(res, refreshToken);
+      return res.status(200).json({ user, accessToken });
+    } catch (error) {
+      if (error instanceof Error && error.message === "INVALID_REFRESH_TOKEN") {
+        clearRefreshCookie(res);
+        return res
+          .status(401)
+          .json({ error: "Session expired. Please log in again." });
+      }
+
+      console.error("Refresh error:", error);
+      return res.status(500).json({ error: "Internal server error." });
+    }
+  };
+
+  logout = async (req: Request, res: Response) => {
+    try {
+      await this.sessionService.revokeSession(req.cookies?.[REFRESH_COOKIE]);
+    } catch (error) {
+      console.error("Logout error:", error);
+    }
+
+    clearRefreshCookie(res);
+    return res.status(204).send();
   };
 
   forgotPassword = async (req: Request, res: Response) => {

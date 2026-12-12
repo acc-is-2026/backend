@@ -1,5 +1,6 @@
 import { Request, Response } from "express";
 import { UserService } from "../services/user.service";
+import { clearRefreshCookie } from "../utils/refreshCookie";
 
 export class UserController {
   private userService = new UserService();
@@ -33,6 +34,7 @@ export class UserController {
 
     try {
       await this.userService.deleteUser(userId);
+      clearRefreshCookie(res);
       return res.status(200).json({ message: "Account deleted successfully." });
     } catch (error) {
       if (error instanceof Error && error.message === "USER_NOT_FOUND") {
