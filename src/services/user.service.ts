@@ -83,7 +83,7 @@ export class UserService {
         error instanceof Prisma.PrismaClientKnownRequestError &&
         error.code === "P2025"
       ) {
-        throw new Error("USER_NOT_FOUND");
+        throw new Error("USER_NOT_FOUND", { cause: error });
       }
       throw error;
     }

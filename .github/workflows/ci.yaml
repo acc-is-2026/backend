@@ -1,0 +1,100 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  verify:
+    name: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      DATABASE_URL: postgresql://ci:ci@localhost:5432/ci
+      PORT: 8000
+      FRONTEND_URL: http://localhost:3000
+      JWT_SECRET: ci-jwt-secret
+      JWT_RESET_SECRET: ci-jwt-reset-secret
+      REFRESH_TOKEN_SECRET: ci-refresh-token-secret
+      EMAIL_USER: ci@example.com
+      EMAIL_PASS: ci
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Generate Prisma client
+        run: npx prisma generate
+
+      - name: Validate Prisma schema
+        run: npx prisma validate
+
+      - name: Lint
+        run: npm run lint -- --max-warnings 0
+
+      - name: Build
+        run: npm run build
+
+      - name: Run migrations
+        run: npx prisma migrate deploy
+
+      - name: Check that migrations match the schema
+        run: >-
+          npx prisma migrate diff
+          --from-url "$DATABASE_URL"
+          --to-schema-datamodel prisma/schema.prisma
+          --exit-code
+
+      - name: Run tests
+        run: npm run test --if-present
+
+      - name: Smoke test
+        run: |
+          node dist/index.js > server.log 2>&1 &
+          for i in $(seq 1 30); do
+            if curl -fs http://localhost:8000/api/health; then
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "Server did not become healthy"
+          cat server.log
+          exit 1
+
+      - name: Audit dependencies (informative)
+        run: npm audit --omit=dev --audit-level=high
+        continue-on-error: true

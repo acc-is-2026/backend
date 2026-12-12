@@ -323,7 +323,7 @@ export class EmailService {
         error,
       );
 
-      throw new Error("EMAIL_SEND_FAILED");
+      throw new Error("EMAIL_SEND_FAILED", { cause: error });
     }
   }
 }

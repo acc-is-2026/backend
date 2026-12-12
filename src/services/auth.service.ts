@@ -145,7 +145,7 @@ export class AuthService {
         throw error;
       }
 
-      throw new Error("INVALID_TOKEN");
+      throw new Error("INVALID_TOKEN", { cause: error });
     }
 
     const passwordHash = await bcryptjs.hash(newPassword, 10);

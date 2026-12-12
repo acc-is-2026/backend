@@ -89,7 +89,7 @@ export class WatchlistService {
         },
       });
     } catch (error) {
-      throw new Error("ITEM_NOT_FOUND");
+      throw new Error("ITEM_NOT_FOUND", { cause: error });
     }
   }
 }
