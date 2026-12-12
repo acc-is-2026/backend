@@ -137,7 +137,7 @@ export class MovieTrackingService {
         },
       });
     } catch (error) {
-      throw new Error("MEDIA_NOT_TRACKED");
+      throw new Error("MEDIA_NOT_TRACKED", { cause: error });
     }
   }
 }
